@@ -23,14 +23,31 @@ def test_example():
     np.testing.assert_allclose(d.forecast_rs_mwh-d.reference_rs_mwh, d.change_rs_mwh)
 
 
-def test_demo_ui_without_bundle(monkeypatch):
+def test_demo_ui_without_bundle(monkeypatch, tmp_path):
     from streamlit.testing.v1 import AppTest
+    from src import verification
     is_file = Path.is_file
-    monkeypatch.setattr(Path, "is_file", lambda p: False if p == ROOT/"data/processed/market_hourly.parquet" else is_file(p))
+    def no_bundle(path):
+        if ROOT / "data" in path.parents or ROOT / "artifacts" in path.parents:
+            return False
+        return is_file(path)
+    monkeypatch.setattr(Path, "is_file", no_bundle)
+    monkeypatch.setattr(verification, "DB", tmp_path / "forecasts.sqlite3")
     ui = AppTest.from_file(str(ROOT/"app/main.py"), default_timeout=90).run()
     assert not ui.exception and not ui.error and not ui.warning
-    assert ui.dataframe[0].value.scenario.eq("synthetic").all()
-    assert ui.get("download_button") and ui.get("plotly_chart")
+    assert [t.label for t in ui.tabs] == [
+        "Market Overview", "Price Forecasting", "Model Comparison",
+        "Explainable AI", "Market Signals", "Desk Agent"]
+    assert all(tab.get("plotly_chart") for tab in ui.tabs[:5])
+    assert ui.tabs[5].text_input
+    ui.button(key="predict_day").click().run()
+    assert not ui.exception and not ui.error and not ui.warning
+    frame = ui.tabs[1].dataframe[0].value
+    assert len(frame) == 24 and frame.timestamp_ist.dt.strftime("%Y-%m-%d").eq("2024-09-01").all()
+    assert np.isfinite(frame.forecast_rs_mwh).all()
+    assert ui.session_state["desk_result"][0].scenario.eq("synthetic").all()
+    assert len(ui.tabs[1].get("download_button")) == 2
+    assert len(ui.tabs[4].dataframe[1].value) == 24
 
 
 def test_source_blocks_and_invalid_time():

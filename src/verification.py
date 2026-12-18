@@ -40,16 +40,17 @@ def validate(day):
     return idx
 
 
-def save(day, created, source):
+def save(day, created, source, model_hash=None):
     idx = validate(day)
     case = day.scenario.iloc[0]
     if case not in ("restricted", "published") or not day.scenario.eq(case).all() or ACTUAL in day:
         raise ValueError("Only unscored market forecasts can be saved.")
     stamp = pd.Timestamp(created).tz_convert(TZ)
+    digest = model_hash or fingerprint(case)
     with database() as conn:
         return conn.execute("""INSERT INTO runs(delivery,scenario,source,created,model,forecast)
             VALUES(?,?,?,?,?,?)""", (str(idx[0].date()), case, source, stamp.isoformat(),
-                                     fingerprint(case), day.to_parquet(index=False))).lastrowid
+                                     digest, day.to_parquet(index=False))).lastrowid
 
 
 def history():

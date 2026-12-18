@@ -1,0 +1,28 @@
+{
+  "restricted": {
+    "features": "PCMW",
+    "inputs": 138,
+    "validation_mae": 937.9926013753509,
+    "reference": "mcp_same_hour_latest_known",
+    "baseline_mae": 762.9086521118722,
+    "mae": 654.0636854142095,
+    "rmse": 1171.6242733623899,
+    "direction": 68.00369441878877,
+    "nonflat": 7579,
+    "bias": 21.625188857785467,
+    "months_better": 12
+  },
+  "published": {
+    "features": "PCW",
+    "inputs": 103,
+    "validation_mae": 830.56263255687,
+    "reference": "published_mcp",
+    "baseline_mae": 675.8695165525114,
+    "mae": 588.2383271778847,
+    "rmse": 1064.994468140137,
+    "direction": 66.40988179041041,
+    "nonflat": 7529,
+    "bias": 19.20970985478641,
+    "months_better": 12
+  }
+}

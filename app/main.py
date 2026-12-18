@@ -31,6 +31,21 @@ st.write(TITLE.split(" — ")[1])
 st.caption("IEX DAY-AHEAD MARKET   /   Day-ahead research   /   Asia/Kolkata (IST)   /   ₹ per MWh")
 
 
+def has_bundle():
+    return (DATA / "market_hourly.parquet").is_file()
+
+
+@st.cache_resource(show_spinner="Preparing simulated market history and LightGBM models…")
+def demo_workspace():
+    from src.demo import synthetic_workspace
+    return synthetic_workspace()
+
+
+if not has_bundle():
+    st.info("Public simulated demo · Historical charts, replays, and LightGBM models use synthetic data "
+            "(no private exchange data). Restore the local research bundle for historical IEX replays.")
+
+
 @st.cache_data(show_spinner=False)
 def read_file(path, modified):
     if path.suffix == ".json":
@@ -82,50 +97,20 @@ def ask_agent(day, key):
     st.caption("Try “Which hours should I watch?”, “When is power cheapest?” or “Did we beat the reference?”")
 
 
-def public_demo():
-    st.subheader("Day-ahead forecasting · Offline example")
-    st.info("All prices and weather on this page are simulated. Real IEX results are documented "
-            "in the README. Restore the local research bundle for the full dashboard.")
-    day = example_day()
-    st.write("LightGBM learns how much prices change from a recent same-hour reference. "
-             "The last day is held back until all 24 forecasts have been made.")
-    a, b, c = st.columns(3)
-    a.metric("Simulated delivery", day[T].iloc[0].strftime("%d %b %Y"))
-    b.metric("Forecast MAE · ₹/MWh", f"{(day.forecast_rs_mwh-day.actual_rs_mwh).abs().mean():,.2f}")
-    c.metric("Reference MAE · ₹/MWh", f"{(day.reference_rs_mwh-day.actual_rs_mwh).abs().mean():,.2f}")
-    curve = day.set_index(day[T].dt.strftime("%H:%M").rename("Hour IST"))
-    lines(curve[["actual_rs_mwh","forecast_rs_mwh","reference_rs_mwh"]].rename(
-        columns={"actual_rs_mwh":"Simulated price","forecast_rs_mwh":"Forecast",
-                 "reference_rs_mwh":"Same-hour reference"}), "One synthetic delivery day", "demo_day")
-    st.download_button("Download synthetic example", day.to_csv(index=False).encode("utf-8-sig"),
-                       "synthetic_forecast.csv", "text/csv")
-    hour = st.slider("Inspect simulated forecast hour IST", 0, 23, 19)
-    row = day.iloc[hour]
-    st.write(f"**{hour:02d}:00 IST · {row.direction} · {row.status} (Confidence: {row.confidence_tier})**  "
-             f"Change ₹{row.change_rs_mwh:+,.0f}/MWh · Range ₹{row.lower_rs_mwh:,.0f}–{row.upper_rs_mwh:,.0f}/MWh")
-    st.caption("The watchlist flags changes exceeding the 80th percentile of absolute errors "
-               "for this hour on 45 earlier simulated days.")
-    table(day[[T,"scenario","forecast_rs_mwh","actual_rs_mwh","reference_rs_mwh","direction","expected_magnitude","confidence_tier","status","watchlist_flag"]])
-    st.write("**Largest simulated adjustment drivers**")
-    table(pd.DataFrame([{"Feature":row[f"driver_{i}"].replace("_"," "),
-                         "Impact (₹/MWh)":row[f"impact_{i}"]} for i in range(1,4)]))
-    st.subheader("Desk Agent · Simulated prices")
-    ask_agent(day, "synthetic")
-    st.write(desk_agent.verdict(day))
-
-
-if not (DATA / "market_hourly.parquet").is_file():
-    public_demo()
-    st.stop()
-
-
 def overview():
-    raw = load("market_hourly.parquet", DATA)
+    bundle = has_bundle()
+    if bundle:
+        raw = load("market_hourly.parquet", DATA)
+        daily = load("market_daily_context.parquet", DATA)
+    else:
+        ws = demo_workspace()
+        raw, daily = ws["hourly"], ws["daily"]
     hourly = raw[raw.granularity.isin(["15min_to_hourly", "hourly"])].set_index(T).sort_index()
-    daily = load("market_daily_context.parquet", DATA)
     st.subheader("Market clearing prices")
+    source_note = ("IEX quarter-hour blocks aggregated to hours."
+                   if bundle else "Simulated hourly market and weather series (public demo).")
     st.caption(f"{len(hourly):,} observed hours · {hourly.index.min():%d %b %Y} – "
-               f"{hourly.index.max():%d %b %Y}. IEX quarter-hour blocks aggregated to hours.")
+               f"{hourly.index.max():%d %b %Y}. {source_note}")
     left, right = st.columns([2, 1])
     dates = left.date_input("Market dates", (pd.Timestamp("2023-09-02").date(), pd.Timestamp("2024-08-31").date()),
                             min_value=hourly.index.min().date(), max_value=hourly.index.max().date())
@@ -164,7 +149,8 @@ def overview():
         st.caption("Winter Dec–Feb · Summer Mar–May · Monsoon Jun–Sep · Post-monsoon Oct–Nov")
     with st.expander("Sources and separate daily context"):
         table(view.groupby(["source_file","granularity"]).size().reset_index(name="Observed hours"))
-        st.write(f"Mendeley · {len(daily):,} daily DAM/GDAM records · {daily.date.min()} to {daily.date.max()}. "
+        daily_label = "Mendeley ·" if bundle else "Simulated ·"
+        st.write(f"{daily_label} {len(daily):,} daily DAM/GDAM records · {daily.date.min()} to {daily.date.max()}. "
                  "Daily energy is in MWh. These rows never supply hourly targets.")
         dates_daily = pd.to_datetime(daily.date).dt.date
         table(daily.loc[dates_daily.between(*dates),["date","iex_segment","totalmcvmwh","mcprsmwh"]])
@@ -176,13 +162,17 @@ def annual_data(version):
 
 
 def annual():
+    if not has_bundle():
+        ws = demo_workspace()
+        return ws["replay"], ws["shap"]
     paths = [STUDY/"restricted.txt", DATA/"market_features.parquet", DATA/"market_hourly.parquet"]
     return annual_data(tuple(path.stat().st_mtime_ns for path in paths))
 
 
 def has_benchmark():
-    return all(path.is_file() for path in (FOUNDATION/"predictions.csv", FOUNDATION/"comparison.json",
-                                           VERIFICATION/"restricted.csv", VERIFICATION/"november_2026.json"))
+    return has_bundle() and all(path.is_file() for path in (
+        FOUNDATION/"predictions.csv", FOUNDATION/"comparison.json",
+        VERIFICATION/"restricted.csv", VERIFICATION/"november_2026.json"))
 
 
 def choose(key):
@@ -273,21 +263,32 @@ def new_forecast():
     if st.button(label, key="predict_day", type="primary", disabled=not (demo or auto or market is not None)):
         state.pop("desk_result", None)
         state.pop("run_id", None)
+        bundle = has_bundle()
+        model_hash = None
         try:
             with st.spinner("Checking history and preparing hourly forecasts…"):
                 if demo:
-                    history = load("market_hourly.parquet", DATA)
+                    history = load("market_hourly.parquet", DATA) if bundle else demo_workspace()["hourly"]
                     frame = history.loc[history[T] < "2024-09-01", [T,Y]+BIDS+WEATHER].tail(336)
                 elif auto:
                     frame = fetch_market(delivery)
-                result = watchlist(predict(frame, delivery, case, online, explain=True))
+                if bundle:
+                    result = watchlist(predict(frame, delivery, case, online, explain=True))
+                else:
+                    ws = demo_workspace()
+                    rad = ws["radii"][case]
+                    raw_result = predict(frame, delivery, case, online, model=ws["models"][case], explain=True)
+                    if demo:
+                        raw_result["scenario"] = "synthetic"
+                    result = watchlist(raw_result, lower_radius=rad, upper_radius=rad)
+                    model_hash = ws["hashes"][case]
         except (ValueError, OSError, KeyError, TypeError, IndexError) as exc:
             st.error(f"Could not generate forecast. {exc}")
             return
         created = pd.Timestamp.now(tz=TZ)
         if not demo:
             try:
-                state["run_id"] = verification.save(result, created, source)
+                state["run_id"] = verification.save(result, created, source, model_hash=model_hash)
             except (sqlite3.Error, ValueError, OSError) as exc:
                 st.warning(f"Forecast succeeded but could not be saved. {exc}")
         headlines = []
@@ -417,21 +418,25 @@ def comparison():
             lines(day.set_index(day[T].dt.strftime("%H:%M").rename("IST"))[[*MODELS,Y]],
                   "Same delivery day across models","matched")
     else:
-        st.info("Run python -m src.foundation with the November bundle for the optional three-model comparison.")
-    if (VERIFICATION/"november_2026.json").is_file():
+        msg = ("Run python -m src.foundation with the November bundle for the optional three-model comparison."
+               if has_bundle() else
+               "November 2026 three-model comparison requires the local research bundle; showing the 365-day simulated LightGBM replay below.")
+        st.info(msg)
+    if has_bundle() and (VERIFICATION/"november_2026.json").is_file():
         with st.expander("November LightGBM results by publication cutoff"):
             report = pd.DataFrame(load("november_2026.json", VERIFICATION)).T
             table(report[["baseline_mae","mae","gain_pct","rmse","direction_pct","days_better"]]
                   .astype(float).rename_axis("Scenario").reset_index())
             st.caption("Published assumes all 24 prior-day prices were available by 11:00 IST.")
-    st.subheader("LightGBM replay · September 2023 through August 2024")
+    model_title = "LightGBM" if has_bundle() else "Simulated LightGBM"
+    st.subheader(f"{model_title} replay · September 2023 through August 2024")
     df = annual()[0]
     scores = summary(df)
     st.dataframe(scores.round(2), width="stretch")
     st.caption("MAE and RMSE are in ₹/MWh. MAPE excludes prices below ₹1/MWh. "
                "Direction compares with the latest known same-hour price and excludes flat actual moves. "
                "The same-hour baseline always predicts a flat move.")
-    if (STUDY/"ablation.csv").is_file():
+    if has_bundle() and (STUDY/"ablation.csv").is_file():
         with st.expander("Four chronological validation windows"):
             data = pd.read_csv(STUDY/"ablation.csv")
             st.caption("P = prices, C = calendar, M = market volumes, W = weather. Lower MAE is better.")

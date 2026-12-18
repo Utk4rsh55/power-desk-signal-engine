@@ -1,0 +1,26 @@
+{
+  "restricted": {
+    "hours": 720,
+    "mae": 652.9223698413797,
+    "baseline_mae": 811.1569479166666,
+    "gain_pct": 19.507270261530564,
+    "rmse": 1182.7717802506065,
+    "bias": -16.277837016188116,
+    "direction_pct": 72.7810650887574,
+    "nonflat": 676,
+    "days_better": 22,
+    "model_sha256": "5003219ef9095685b88683a7d1ebe5ed08d42dd262aaa916866ce4346bbd3ee8"
+  },
+  "published": {
+    "hours": 720,
+    "mae": 536.7422994129352,
+    "baseline_mae": 699.1069548611111,
+    "gain_pct": 23.22458020467445,
+    "rmse": 917.5383957450757,
+    "bias": 62.4177995236984,
+    "direction_pct": 69.18518518518518,
+    "nonflat": 675,
+    "days_better": 17,
+    "model_sha256": "f071b81c84829701a86e2147d140114bf1b6eef93a201521fd000f64d3217182"
+  }
+}
