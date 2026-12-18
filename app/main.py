@@ -288,7 +288,10 @@ def new_forecast():
         created = pd.Timestamp.now(tz=TZ)
         if not demo:
             try:
-                state["run_id"] = verification.save(result, created, source, model_hash=model_hash)
+                if model_hash is None:
+                    state["run_id"] = verification.save(result, created, source)
+                else:
+                    state["run_id"] = verification.save(result, created, source, model_hash=model_hash)
             except (sqlite3.Error, ValueError, OSError) as exc:
                 st.warning(f"Forecast succeeded but could not be saved. {exc}")
         headlines = []

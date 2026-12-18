@@ -154,7 +154,7 @@ def load_model(case):
     path = STUDY / f"{case}.txt"
     if not path.is_file():
         raise ValueError("Run python -m src.experiments to build the two forecast models")
-    return lgb.Booster(model_file=str(path))
+    return lgb.Booster(model_str=path.read_text(encoding="utf-8"))
 
 
 def forecast(frame, delivery, case="restricted", online=False, *, model=None, explain=False):
