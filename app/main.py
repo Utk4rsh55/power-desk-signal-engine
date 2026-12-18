@@ -199,27 +199,23 @@ def choose(key):
 
 
 def new_forecast():
-    from src.forecast import BIDS, WEATHER, as_ist, forecast as predict, hourly_market, read_market
+    from src.forecast import as_ist, forecast as predict, hourly_market, read_market
     from src.market_feed import fetch_market, news_context
     from src.trader_agent import watchlist
 
     st.subheader("Predict a delivery day")
-    source = st.radio("Market history", ["Offline demo", "Fetch from IEX", "Upload CSV or XLSX"],
+    source = st.radio("Market history", ["Fetch from IEX", "Upload CSV or XLSX"],
                       horizontal=True, key="history_source")
-    demo, auto = source == "Offline demo", source == "Fetch from IEX"
+    auto = source == "Fetch from IEX"
     market = None
     today = pd.Timestamp.now(tz=TZ)
     last = (today + pd.Timedelta(days=int(today.hour >= 11))).date()
-    if demo:
-        delivery = pd.Timestamp("2024-09-01").date()
-        st.caption("1 September 2024 · Saved market and weather history · No network needed")
-    else:
-        if not auto:
-            market = st.file_uploader("Hourly or 15-minute IEX history", type=["csv", "xlsx"])
-        delivery = st.date_input("Delivery date IST", last, key="new_delivery", max_value=last)
-        start = delivery - pd.Timedelta(days=14)
-        end = delivery - pd.Timedelta(days=1)
-        st.caption(f"Required history · {start:%d %b %Y} – {end:%d %b %Y} IST · 14 consecutive days")
+    if not auto:
+        market = st.file_uploader("Hourly or 15-minute IEX history", type=["csv", "xlsx"])
+    delivery = st.date_input("Delivery date IST", last, key="new_delivery", max_value=last)
+    start = delivery - pd.Timedelta(days=14)
+    end = delivery - pd.Timedelta(days=1)
+    st.caption(f"Required history · {start:%d %b %Y} – {end:%d %b %Y} IST · 14 consecutive days")
     full = st.checkbox("All 24 prior-day DAM prices were published by 11:00 IST", value=False,
                        help="Use only if you verified publication by the cutoff. Otherwise leave unchecked.")
     case = "published" if full else "restricted"
@@ -228,10 +224,9 @@ def new_forecast():
     if auto:
         st.caption("On request, fetch 1,344 IEX market blocks and use Open-Meteo for missing weather. "
                    "Only public dates, weather variables and city coordinates are requested.")
-    elif not demo:
+    else:
         online = st.checkbox("Allow Open-Meteo to supply missing weather")
-    if not demo:
-        news = st.checkbox("Include recent electricity headlines from Google News")
+    news = st.checkbox("Include recent electricity headlines from Google News")
     with st.expander("Input format and forecast cutoff"):
         st.write("Use an IEX DAM snapshot or timestamp_ist, mcp_rs_mwh, purchase_bid_mw, sell_bid_mw "
                  "and mcv_mw. The default uses history through the previous day's 10:00 hour. "
@@ -256,21 +251,17 @@ def new_forecast():
             state.pop("desk_result", None)
             st.error(f"Check the upload. {exc}")
             return
-    label = "Run demo forecast" if demo else ("Fetch and predict 24 hours" if auto else "Predict 24 hours")
-    if not demo:
-        st.caption("Forecasts and explanations are saved on this computer for verification. "
-                   "Anyone with access to this local dashboard can view saved runs.")
-    if st.button(label, key="predict_day", type="primary", disabled=not (demo or auto or market is not None)):
+    label = "Fetch and predict 24 hours" if auto else "Predict 24 hours"
+    st.caption("Forecasts and explanations are saved on this computer for verification. "
+               "Anyone with access to this local dashboard can view saved runs.")
+    if st.button(label, key="predict_day", type="primary", disabled=not (auto or market is not None)):
         state.pop("desk_result", None)
         state.pop("run_id", None)
         bundle = has_bundle()
         model_hash = None
         try:
             with st.spinner("Checking history and preparing hourly forecasts…"):
-                if demo:
-                    history = load("market_hourly.parquet", DATA) if bundle else demo_workspace()["hourly"]
-                    frame = history.loc[history[T] < "2024-09-01", [T,Y]+BIDS+WEATHER].tail(336)
-                elif auto:
+                if auto:
                     frame = fetch_market(delivery)
                 if bundle:
                     result = watchlist(predict(frame, delivery, case, online, explain=True))
@@ -278,22 +269,19 @@ def new_forecast():
                     ws = demo_workspace()
                     rad = ws["radii"][case]
                     raw_result = predict(frame, delivery, case, online, model=ws["models"][case], explain=True)
-                    if demo:
-                        raw_result["scenario"] = "synthetic"
                     result = watchlist(raw_result, lower_radius=rad, upper_radius=rad)
                     model_hash = ws["hashes"][case]
         except (ValueError, OSError, KeyError, TypeError, IndexError) as exc:
             st.error(f"Could not generate forecast. {exc}")
             return
         created = pd.Timestamp.now(tz=TZ)
-        if not demo:
-            try:
-                if model_hash is None:
-                    state["run_id"] = verification.save(result, created, source)
-                else:
-                    state["run_id"] = verification.save(result, created, source, model_hash=model_hash)
-            except (sqlite3.Error, ValueError, OSError) as exc:
-                st.warning(f"Forecast succeeded but could not be saved. {exc}")
+        try:
+            if model_hash is None:
+                state["run_id"] = verification.save(result, created, source)
+            else:
+                state["run_id"] = verification.save(result, created, source, model_hash=model_hash)
+        except (sqlite3.Error, ValueError, OSError) as exc:
+            st.warning(f"Forecast succeeded but could not be saved. {exc}")
         headlines = []
         if news:
             try:
@@ -611,8 +599,7 @@ def agent_page():
         ask_agent(state.desk_result[0], "unsaved")
     runs = verification.history()
     if runs.empty:
-        st.info("Generate a forecast with Fetch from IEX or Upload CSV or XLSX to start a saved history. "
-                "Offline demos stay separate.")
+        st.info("Generate a forecast with Fetch from IEX or Upload CSV or XLSX to start a saved history.")
         if "desk_result" not in state:
             st.write("**Simulated example · No market data**")
             ask_agent(example_day(), "example")

@@ -39,8 +39,16 @@ def test_tabs_and_scores():
     assert ui.selectbox(key="forecast_model").value == "lightgbm"
 
 
-def test_forecast_demo():
+def test_forecast_demo(monkeypatch, tmp_path):
+    from src import market_feed, verification
+    from src.benchmarks import TZ, Y
+    from src.forecast import BIDS, WEATHER
+    monkeypatch.setattr(verification, "DB", tmp_path / "forecasts.sqlite3")
+    history = pd.read_parquet(ROOT/"data/processed/market_hourly.parquet", columns=[T, Y]+BIDS+WEATHER)
+    day = pd.Timestamp("2024-09-01", tz=TZ)
+    monkeypatch.setattr(market_feed, "fetch_market", lambda d: history[history[T] < day].tail(336))
     ui = app()
+    ui.date_input(key="new_delivery").set_value(date(2024, 9, 1))
     ui.button(key="predict_day").click().run()
     check(ui)
     frame = ui.tabs[1].dataframe[0].value
