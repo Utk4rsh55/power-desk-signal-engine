@@ -1,0 +1,61 @@
+# Python & Virtual Environments
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.venv/
+venv/
+env/
+
+# Testing & Caches
+.pytest_cache/
+.coverage
+htmlcov/
+.mypy_cache/
+.ruff_cache/
+
+# Local study guides, interview notes and worked examples
+/docs/
+/work/
+
+# Local editor and assistant settings
+.vscode/
+.idea/
+.codex/
+.agents/
+*.code-workspace
+.ipynb_checkpoints/
+
+# Research inputs, generated tables, trained models and evaluation results
+data/
+artifacts/
+Indian Energy Exchange*/
+*.xlsx
+*.xls
+*.dta
+*.csv
+*.parquet
+*.pt
+*.pth
+*.npy
+*.npz
+*.joblib
+*.pkl
+*.zip
+*.log
+*.tmp
+*.sqlite3
+
+# Backups & Office / OS Temp Files
+backups/
+~$*.xlsx
+~$*.xls
+.DS_Store
+Thumbs.db
+
+# Local credentials
+.env
+.env.*
+.streamlit/secrets.toml
+*.pem
+*.key
